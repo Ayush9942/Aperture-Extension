@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.ApertureExtension" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">#090A0E</item>
+        <item name="android:colorBackground">#090A0E</item>
+        <item name="android:statusBarColor">#090A0E</item>
+        <item name="android:navigationBarColor">#090A0E</item>
+    </style>
+</resources>
