@@ -125,6 +125,14 @@ class ExtensionStore(private val context: Context) {
                 else -> meta?.getString("aperture.extension.type").orEmpty().ifBlank { "manga" }
             }
 
+            val hasApertureClass = !meta?.getString("aperture.extension.class").isNullOrBlank()
+            val hasMangaRuntimeClass = !meta?.getString("tachiyomi.extension.class").isNullOrBlank()
+            val backend = when {
+                hasApertureClass -> "aperture_apk"
+                hasMangaRuntimeClass -> "manga_runtime"
+                else -> "external_apk"
+            }
+
             BridgeExtensionRecord(
                 id = pkg,
                 name = cleanName.ifBlank { label },
@@ -132,7 +140,7 @@ class ExtensionStore(private val context: Context) {
                 type = type,
                 lang = lang,
                 nsfw = nsfw,
-                backend = "external_apk",
+                backend = backend,
                 packageName = pkg,
             )
         }

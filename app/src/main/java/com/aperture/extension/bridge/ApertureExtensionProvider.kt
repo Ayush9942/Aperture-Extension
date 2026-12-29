@@ -9,6 +9,7 @@ import android.os.Bundle
 import com.aperture.extension.data.ExternalSourceRunner
 import com.aperture.extension.data.ExtensionStore
 import com.aperture.extension.data.RepoIndexFetcher
+import com.aperture.extension.runtime.BridgeRuntimeHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -35,6 +36,7 @@ class ApertureExtensionProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         val ctx = context ?: return false
         val appCtx = ctx.applicationContext
+        BridgeRuntimeHost.ensureInitialized(appCtx)
         store = ExtensionStore(appCtx)
         repoFetcher = RepoIndexFetcher(File(appCtx.filesDir, "repo_cache"))
         sourceRunner = ExternalSourceRunner(appCtx, store)

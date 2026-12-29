@@ -54,12 +54,10 @@ object ExtensionBridgeContract {
     const val KEY_CHAPTER_URL = "chapter_url"
 
     val SUPPORTED_BACKENDS = arrayListOf(
+        "manga_runtime",
+        "aperture_apk",
         "js_plugin",
-        "mangayomi",
-        "lnreader",
-        "legado",
         "external_apk",
-        "stremio_http",
         "repo_index",
     )
 }
