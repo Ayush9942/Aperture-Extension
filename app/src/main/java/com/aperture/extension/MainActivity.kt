@@ -1,6 +1,10 @@
 package com.aperture.extension
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -14,6 +18,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.aperture.extension.bridge.ExtensionBridgeContract
+import com.aperture.extension.data.BridgeRepoCatalogEntry
 import com.aperture.extension.data.ExtensionStore
 import com.aperture.extension.data.RepoIndexFetcher
 import kotlinx.coroutines.CoroutineScope
@@ -92,9 +97,22 @@ class MainActivity : Activity() {
             setOnClickListener { refreshAllReposAndUi() }
         }
 
+        val openApertureButton = Button(this).apply {
+            text = "Open Aperture"
+            isFocusable = true
+            setOnClickListener { openHostApp() }
+        }
+
         btnRow.addView(addFetchButton)
         btnRow.addView(
             rescanButton,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { leftMargin = 16 },
+        )
+        btnRow.addView(
+            openApertureButton,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -114,14 +132,20 @@ class MainActivity : Activity() {
 
         root.addView(title)
         root.addView(statusView)
-        root.addView(repoInput, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        ))
-        root.addView(btnRow, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { gravity = Gravity.START })
+        root.addView(
+            repoInput,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        root.addView(
+            btnRow,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { gravity = Gravity.START },
+        )
         root.addView(listView)
         root.addView(catalogContainer)
 
@@ -197,27 +221,35 @@ class MainActivity : Activity() {
         val repos = store.listRepos()
         val installed = store.listExtensions()
         val catalog = repoFetcher.listCachedEntries()
+        val runnableCount = installed.count { it.backend == "manga_runtime" || it.backend == "aperture_apk" }
+
         statusView.text = buildString {
             append("Bridge Ready · Protocol v${ExtensionBridgeContract.PROTOCOL_VERSION}\n")
-            append("Authority: ${ExtensionBridgeContract.AUTHORITY}\n")
-            append("Repos: ${repos.size} · Catalog items: ${catalog.size} · Installed APKs: ${installed.size}")
+            append("Repos: ${repos.size} · Catalog items: ${catalog.size} · Runnable APKs: $runnableCount / ${installed.size}\n")
+            append("Tip: JS extensions can be pasted directly into Aperture → Settings → Addons. ")
+            append("APK extensions installed on device automatically connect to Aperture.")
         }
         listView.text = buildString {
             append("Synced Repositories\n")
             if (repos.isEmpty()) {
-                append("  • None yet — paste an index URL above or add from Aperture\n")
+                append("  • None yet — paste an index URL above\n")
             } else {
                 repos.forEach { append("  • ${it.name} (${it.type})\n    ${it.url}\n") }
             }
-            append("\nDetected Installed Extensions\n")
+            append("\nDetected Installed Extensions (auto-connected to Aperture)\n")
             if (installed.isEmpty()) {
                 append("  • No compatible extension APKs installed on this device\n")
             } else {
                 installed.forEach { ext ->
-                    append("  • ${ext.name} [${ext.type}] v${ext.version} (${ext.lang})\n")
+                    val statusTag = when (ext.backend) {
+                        "manga_runtime" -> "ready"
+                        "aperture_apk" -> "ready"
+                        else -> "detected"
+                    }
+                    append("  • ${ext.name} [${ext.type}/$statusTag] v${ext.version} (${ext.lang})\n")
                 }
             }
-            append("\nCached Repository Catalog (first 40)")
+            append("\nCached Repository Catalog (tap an item for options)")
         }
 
         catalogContainer.removeAllViews()
@@ -239,17 +271,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 setTextColor(Color.WHITE)
                 setBackgroundColor(Color.parseColor("#161820"))
-                setOnClickListener {
-                    if (entry.downloadUrl.isNotBlank()) {
-                        runCatching {
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(entry.downloadUrl)))
-                        }.onFailure {
-                            Toast.makeText(this@MainActivity, "Cannot open URL", Toast.LENGTH_SHORT).show()
-                        }
-                    } else {
-                        Toast.makeText(this@MainActivity, "No download URL in index", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                setOnClickListener { showEntryActionsDialog(entry) }
             }
             catalogContainer.addView(
                 row,
@@ -259,5 +281,75 @@ class MainActivity : Activity() {
                 ).apply { topMargin = 8 },
             )
         }
+    }
+
+    private fun showEntryActionsDialog(entry: BridgeRepoCatalogEntry) {
+        val isJs = entry.format.equals("js", ignoreCase = true)
+        val isApk = entry.format.equals("apk", ignoreCase = true)
+        val message = buildString {
+            append("Type: ${entry.type} · Format: ${entry.format}\n")
+            append("Version: ${entry.version} · Lang: ${entry.lang}\n")
+            if (isJs) {
+                append("\nThis is a JS extension. Copy its URL or repo URL and paste it inside Aperture → Settings → Addons → Add.")
+            } else if (isApk) {
+                append("\nThis is an Android APK extension. Download & install it on your device — Aperture Extension will automatically expose it to Aperture.")
+            }
+            if (entry.downloadUrl.isNotBlank()) {
+                append("\n\nURL:\n${entry.downloadUrl}")
+            }
+        }
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle(entry.name)
+            .setMessage(message)
+
+        if (isApk && entry.downloadUrl.isNotBlank()) {
+            builder.setPositiveButton("Download APK") { _, _ -> openUrl(entry.downloadUrl) }
+        } else {
+            builder.setPositiveButton("Copy URL") { _, _ ->
+                copyToClipboard(entry.name, entry.downloadUrl.ifBlank { entry.repoUrl })
+            }
+        }
+        builder.setNeutralButton("Open Aperture") { _, _ -> openHostApp() }
+        builder.setNegativeButton(if (isJs) "Copy Repo URL" else "Close") { _, _ ->
+            if (isJs) copyToClipboard("${entry.name} Repo", entry.repoUrl)
+        }
+        builder.show()
+    }
+
+    private fun copyToClipboard(label: String, text: String) {
+        if (text.isBlank()) {
+            Toast.makeText(this, "No URL available", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(this, "Copied URL — paste into Aperture → Settings → Addons", Toast.LENGTH_LONG).show()
+    }
+
+    private fun openUrl(url: String) {
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }.onFailure {
+            Toast.makeText(this, "Cannot open URL", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openHostApp() {
+        val candidates = listOf(
+            "com.aperture.app",
+            "com.aperture.app.safe",
+            "com.aperture.app.tv",
+            "com.aperture.app.tv.safe",
+        )
+        for (pkg in candidates) {
+            val intent = packageManager.getLaunchIntentForPackage(pkg)
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                return
+            }
+        }
+        Toast.makeText(this, "Aperture app not found on this device", Toast.LENGTH_SHORT).show()
     }
 }
