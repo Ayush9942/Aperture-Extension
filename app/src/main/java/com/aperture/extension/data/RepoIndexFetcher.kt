@@ -80,8 +80,9 @@ class RepoIndexFetcher(
                     bytes.toString(Charsets.UTF_8)
                 }
             }
-            val rawJson = res.getOrElse {
-                lastError = it
+            val rawJson = res.getOrNull()
+            if (rawJson == null) {
+                lastError = res.exceptionOrNull()
                 continue
             }
             val parsed = parseRepoIndex(rawJson, target, json)
